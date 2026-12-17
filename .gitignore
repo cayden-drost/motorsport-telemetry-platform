@@ -221,3 +221,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Virtual environment
+.venv/
+
+#Raw and processed telemetry
+data/raw/
+data/processed/
+*.ibt
+# Generated reports and results
+outputs/
+
+# Local configuration
+.env

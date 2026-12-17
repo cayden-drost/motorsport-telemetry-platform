@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2] # Determines where the projec
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 # Find all IBT telemetry files
-ibt_files = list(RAW_DATA_DIR.glob("*.ibt"))
+ibt_files = sorted(RAW_DATA_DIR.glob("*.ibt"))
 
 # Display file discovery results
 print("Project directory:", PROJECT_ROOT)
@@ -33,7 +33,7 @@ if not ibt_files:
 # Select the first available telemetry file
 selected_file = ibt_files[0]
 
-print("\nSelected telemetry files:", selected_file.name)
+print("\nSelected telemetry file:", selected_file.name)
 
 # Create an iRacing binary telemetry reader
 ibt = irsdk.IBT()
@@ -60,7 +60,7 @@ try:
     print("\nNumber of telemetry channels:", len(channel_names))
 
     # Display each channel with its corresponding list number
-    for index,channel in enumerate(sorted(channel_names), start=1):
+    for index, channel in enumerate(sorted(channel_names), start=1):
         print(f"{index:03d}. {channel}")
 
     print("=" * 50)
@@ -109,89 +109,90 @@ try:
             print(f"[FAIL] {channel}")
             # Record the missing channel
             missing_channels.append(channel)
-        print("=" * 50)
+    print("=" * 50)
 
-        # Determine the number of available required channels
-        available_required_count = len(REQUIRED_CHANNELS) - len(missing_channels)
+    # Determine the number of available required channels
+    available_required_count = len(REQUIRED_CHANNELS) - len(missing_channels)
 
-        # Display the validation summary
-        print("Required channels:", len(REQUIRED_CHANNELS))
-        print("Available required channels:", available_required_count)
-        print("Missing required channels:", len(missing_channels))
+    # Display the validation summary
+    print("Required channels:", len(REQUIRED_CHANNELS))
+    print("Available required channels:", available_required_count)
+    print("Missing required channels:", len(missing_channels))
 
-        # Stop execution if essential channels are unavailable
-        if missing_channels:
+    # Stop execution if essential channels are unavailable
+    if missing_channels:
+        raise RuntimeError(
+            f"Required telemetry channels missing: {missing_channels}"
+        )
+
+    # All required channels were found
+    print("\nChannel discovery and validation: PASSED")
+
+   
+
+    ############################################
+    ## Extracting Required Telemetry Channels ##
+    ############################################
+
+    # Create an empty dictionary to store telemetry measurements
+    telemetry_data = {}
+
+    print("\nExtracting required telemetry channels:")
+    print("=" * 50)
+
+    # Extract measurements from each required channel
+    for channel in REQUIRED_CHANNELS:
+        # Retrieve all recorded measurements for the current channel
+        channel_data = ibt.get_all(channel)
+        # Verify that measurements were succesfully retrieved
+        if channel_data is None or len(channel_data) == 0:
             raise RuntimeError(
-                f"Required telemetry channels missing: {missing_channels}"
+                f"No measurements retrieved for channel: {channel}"
             )
+        # Store the measurements in teh telemetry dictionary
+        telemetry_data[channel] = channel_data
+        # Display the extraction results
+        print(f"[PASS] {channel} - {len(channel_data)} samples")
+    print("=" * 50)
+    ##################################
+    ## Extracting Telemetry Preview ##
+    ##################################
 
-        # All required channels were found
-        print("\nChannel discovery and validation: PASSED")
+    # Extract all recorded vehicle speed measurements
+    speed_data = telemetry_data["Speed"] 
 
-        #######################################
-        ## Extracting Telemetry Measurements ##
-        #######################################
+    # Display basic information about the extracted data
+    print("\nInitial telemetry preview:")
+    print("Data type:", type(speed_data)) 
+    print("Number of speed samples:", len(speed_data))
 
-        # Extract all recorded vehicle speed measurements
-        speed_data = ibt.get_all("Speed") # get_all retrieves the recorded values associated with a particular channel in an IBT file
+    # Display the first 10 recorded speed measurements 
+    print("First 10 speed samples:", speed_data[:10])
 
-        # Display basic information about the extracted data
-        print("\nInitial telemetry extraction:")
-        print("Data type:", type(speed_data)) 
-        print("Number of speed samples:", len(speed_data))
+    ##########################################
+    ## Verifying Telemetry Sample Alignment ##
+    ##########################################
+    
+    # Use the session time channel as the reference sample count for alignment verification
+    sample_count = len(telemetry_data["SessionTime"])
 
-        # Display the first 10 recorded speed measurements 
-        print("First 10 speed samples:", speed_data[:10])
+    print("\nTelemetry sample count validation:")
+    print("-" * 50)
 
-        ############################################
-        ## Extracting Required Telemetry Channels ##
-        ############################################
-
-        # Create an empty dictionary to store telemetry measurements
-        telemetry_data = {}
-
-        print("\nExtracting required telemetry channels:")
-        print("=" * 50)
-
-        # Extract measurements from each required channel
-        for channel in REQUIRED_CHANNELS:
-            # Retrieve all recorded measurements for the current channel
-            channel_data = ibt.get_all(channel)
-            # Verify that measurements were succesfully retrieved
-            if channel_data is None or len(channel_data) == 0:
-                raise RuntimeError(
-                    f"No measurements retrieved for channel: {channel}"
-                )
-            # Store the measurements in teh telemetry dictionary
-            telemetry_data[channel] = channel_data
-            # Display the extraction results
-            print(f"[PASS] {channel} - {len(channel_data)} samples")
-        print("=" * 50)
-
-        ##########################################
-        ## Verifying Telemetry Sample Alignment ##
-        ##########################################
-        
-        # Use the session time channel as the reference sample count for alignment verification
-        sample_count = len(telemetry_data["SessionTime"])
-
-        print("\nTelemetry sample count validation:")
-        print("-" * 50)
-
-        # Check that every channel contains the same number of samples
-        for channel, measurement in telemetry_data.items():
-            # Determine the number of samples in the current channel
-            channel_sample_count = len(measurement)
-            # Verify that teh sample count mathces the reference
-            if channel_sample_count != sample_count:
-                raise RuntimeError(
-                    f"Sample count mismatch for {channel}:"
-                    f"Expected {sample_count},"
-                    f"Received {channel_sample_count}"
-                )
-            print(f"[PASS] {channel}: {channel_sample_count} samples")
-        print("-" * 50)
-        print("Telemetry sample count validation: PASSED")
+    # Check that every channel contains the same number of samples
+    for channel, measurement in telemetry_data.items():
+        # Determine the number of samples in the current channel
+        channel_sample_count = len(measurement)
+        # Verify that teh sample count mathces the reference
+        if channel_sample_count != sample_count:
+            raise RuntimeError(
+                f"Sample count mismatch for {channel}: "
+                f"Expected {sample_count}, "
+                f"Received {channel_sample_count}"
+            )
+        print(f"[PASS] {channel}: {channel_sample_count} samples")
+    print("-" * 50)
+    print("Telemetry sample count validation: PASSED")
 
     ##################################
     ## Telemetry Extraction Summary ##
@@ -207,7 +208,7 @@ try:
     print("\nTelemetry Extraction Summary")
     print("=" * 50)
     print("Extracted channels:", extracted_channel_count)
-    print("Samples per channels:", sample_count)
+    print("Samples per channel:", sample_count)
     print("Total measurements:", total_measurements)
     print("=" * 50)
     print("\nTelemetry extraction: PASSED")

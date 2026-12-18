@@ -1,5 +1,6 @@
 from pathlib import Path
 import irsdk
+import pandas as pd
 
 ##########################
 ## Telemetry Extraction ##
@@ -158,7 +159,7 @@ try:
     ## Extracting Telemetry Preview ##
     ##################################
 
-    # Extract all recorded vehicle speed measurements
+    # Retrieve extracted speed measurements from the dictionary
     speed_data = telemetry_data["Speed"] 
 
     # Display basic information about the extracted data
@@ -212,6 +213,19 @@ try:
     print("Total measurements:", total_measurements)
     print("=" * 50)
     print("\nTelemetry extraction: PASSED")
+
+    ######################################
+    ## Constructing Telemetry Dataframe ##
+    ######################################
+
+    # Convert the telemetry dictionary into a Pandas DataFrame
+    telemetry_df = pd.DataFrame(telemetry_data) # Putting the existing dictionary into the new DataFrame
+
+    # Confirm that the DataFrame was constructed
+    print("\nTelemetry DataFrame constructed successfully.")
+    
+    # Display the resulting data structure
+    print("Data structure:", type(telemetry_df))
 
 finally:
 

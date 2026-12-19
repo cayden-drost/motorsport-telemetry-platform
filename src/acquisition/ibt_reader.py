@@ -246,6 +246,17 @@ try:
     print("DataFrame shape:", telemetry_df.shape)
     print("=" * 50)
 
+    ####################################
+    ## Inspecting Telemetry DataFrame ##
+    ####################################
+
+    # Display the first five recorded telemetry samples
+    print("\nFirst five telemetry samples:")
+    print(telemetry_df.head())
+
+    # Display the final five recorded telemetry samples
+    print("\nLast five telemetry samples:")
+    print(telemetry_df.tail())
 
 finally:
 

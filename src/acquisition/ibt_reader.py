@@ -330,7 +330,7 @@ try:
     PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     # Generate the CSV output path using the origianl telemetry filename
-    output_file = PROCESSED_DATA_DIR / f"(selected_file.stem).csv"
+    output_file = PROCESSED_DATA_DIR / f"{selected_file.stem}.csv"
 
     # Display the location of the processed telemetry file
     print("\nTelemetry output directory:", PROCESSED_DATA_DIR)
@@ -339,6 +339,17 @@ try:
     # Confirm that the output directory exists
     print("Output directory exists:", PROCESSED_DATA_DIR.is_dir())
 
+    # Export the validated telemetry DataFrame to CSV
+    telemetry_df.to_csv(
+        output_file,
+        index=False,
+        encoding="utf-8",
+        mode="w"
+    )
+
+    # Report successful completion of the CSV export
+    print("\nTelemetry CSV export successful.")
+    print("Exported telemetry file:", output_file)
 
 finally:
 

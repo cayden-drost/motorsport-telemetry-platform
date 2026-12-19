@@ -12,6 +12,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2] # Determines where the projec
 # Locate the raw telemetry directory
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
+# Define the directory for processed telemetry files
+PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
+
 # Find all IBT telemetry files
 ibt_files = sorted(RAW_DATA_DIR.glob("*.ibt"))
 
@@ -318,7 +321,24 @@ try:
     print("[PASS] Original measurements preserved")
     print("=" * 50)
     print("\nDataFrame construction and validation: PASSED")
-    
+
+    ################################
+    ## Exporting Telemetry to CSV ##
+    ################################
+
+    # Create the processed telemetry directory if it does not exist
+    PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Generate the CSV output path using the origianl telemetry filename
+    output_file = PROCESSED_DATA_DIR / f"(selected_file.stem).csv"
+
+    # Display the location of the processed telemetry file
+    print("\nTelemetry output directory:", PROCESSED_DATA_DIR)
+    print("Telemetry output file:", output_file)
+
+    # Confirm that the output directory exists
+    print("Output directory exists:", PROCESSED_DATA_DIR.is_dir())
+
 
 finally:
 

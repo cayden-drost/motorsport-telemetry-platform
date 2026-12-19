@@ -258,6 +258,20 @@ try:
     print("\nLast five telemetry samples:")
     print(telemetry_df.tail())
 
+    #####################################
+    ## Inspecting Telemetry Data Types ##
+    #####################################
+
+    # Display the inferred data type of each telemetry channel
+    print("\nTelemetry Channel Data Types:")
+    print("=" * 50)
+    print(telemetry_df.dtypes)
+    print("=" * 50)
+    # Display the DataFrame structure, non-null counts and memory usage
+    print("\nTelemetry DataFrame Information")
+    telemetry_df.info()
+    
+
 finally:
 
     ################################

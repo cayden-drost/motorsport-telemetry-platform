@@ -227,6 +227,26 @@ try:
     # Display the resulting data structure
     print("Data structure:", type(telemetry_df))
 
+    #####################################
+    ## Inspecting DataFrame Dimensions ##
+    #####################################
+
+    # Retrieve the number of rows and columns through tuple unpacking
+    row_count, column_count = telemetry_df.shape
+
+    # Determine the total number of DataFrame elements
+    element_count = telemetry_df.size
+
+    # Display the DataFrame dimensions
+    print("\nTelemetry DataFrame Dimensions")
+    print("=" * 50)
+    print("Number of rows:", row_count)
+    print("Number of columns:", column_count)
+    print("Total elements:", element_count)
+    print("DataFrame shape:", telemetry_df.shape)
+    print("=" * 50)
+
+
 finally:
 
     ################################

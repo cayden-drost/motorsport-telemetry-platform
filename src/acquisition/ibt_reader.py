@@ -270,6 +270,54 @@ try:
     # Display the DataFrame structure, non-null counts and memory usage
     print("\nTelemetry DataFrame Information")
     telemetry_df.info()
+
+    #######################################
+    ## Validating DataFrame Construction ##
+    #######################################
+    
+    print("\nDataFrame Construction Validation:")
+    print("=" * 50)
+
+    #Verify that all recorded telemetry samples were preserved
+    if len(telemetry_df) != sample_count:
+        raise RuntimeError(
+            f"Row count mismatch: expected {sample_count}, "
+            f"received {len(telemetry_df)}"
+        )
+    print("[PASS] Row count")
+
+    # Verify that every requried telemetry channel was preserved
+    if telemetry_df.shape[1] != len(REQUIRED_CHANNELS):
+        raise RuntimeError(
+            f"Column count mismatch: expecetd {len(REQUIRED_CHANNELS)}, "
+            f"received {telemetry_df.shape[1]}"
+        )
+    print("[PASS] Column count")
+
+    # Verify that the total number of measurement cells was preserved
+    if telemetry_df.size != total_measurements:
+        raise RuntimeError("DataFrame element count mismatch.")
+    print("[PASS] Total element count")
+
+    # Verify that the channel names and order were preserved
+    if telemetry_df.columns.tolist() != REQUIRED_CHANNELS:
+        raise RuntimeError("DataFrame channel names or order mismatch.")
+    print("[PASS] Channel names and order")
+
+    #Verify that every original telemetry measurement was preserved
+    for channel in REQUIRED_CHANNELS:
+
+        # Construct a reference Series from the original measurements
+        original_series = pd.Series(telemetry_data[channel])
+
+        # Compare the DataFrame column with the original measurements
+        if not telemetry_df[channel].equals(original_series):
+            raise RuntimeError(
+                f"Measurement mismatch detected in {channel}"
+            )
+    print("[PASS] Original measurements preserved")
+    print("=" * 50)
+    print("\nDataFrame construction and validation: PASSED")
     
 
 finally:

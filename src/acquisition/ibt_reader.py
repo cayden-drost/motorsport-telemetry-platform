@@ -351,6 +351,48 @@ try:
     print("\nTelemetry CSV export successful.")
     print("Exported telemetry file:", output_file)
 
+    ##################################
+    ## Verifying Exported Telemetry ##
+    ##################################
+    
+    # Verify that the exported CSV file exists
+    if not output_file.is_file():
+        raise FileNotFoundError("Exported telemetry file was not found.")
+    print("\n[PASS] Exported telemetry file exists")
+
+    # Retrieve the exported file size in bytes
+    file_size_bytes = output_file.stat().st_size
+
+    # Verify that the exported file is not empty
+    if file_size_bytes == 0:
+        raise RuntimeError("Exported telemetry file is empty.")
+    print("[PASS] Exported telemetry file is not empty")
+    print(f"Exported file size: {file_size_bytes:,} bytes")
+
+    # Read the exported CSV and reconstruct the telemetry DataFrame
+    exported_df = pd.read_csv(
+        output_file,
+        encoding="utf-8"
+    )
+    print("[PASS] Exported telemetry successfully reloaded")
+
+    # Verify that teh reconstructed DataFrame matches the original
+    pd.testing.assert_frame_equal(
+        telemetry_df,
+        exported_df,
+        check_dtype=True,
+        check_exact=True
+    )
+    print("[PASS] Exported telemetry matches original DataFrame")
+
+    # Display verified telemetry dimensions
+    print("\nExported tleemetry verification summary:")
+    print("Verified samples:", exported_df.shape[0])
+    print("Verified samples:", exported_df.shape[1])
+    print("Verified measurements:", exported_df.size)
+    print("\n Telemetry CSV export and verification: PASSED")
+    
+
 finally:
 
     ################################

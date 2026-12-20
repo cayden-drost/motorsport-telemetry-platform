@@ -388,10 +388,10 @@ try:
     # Display verified telemetry dimensions
     print("\nExported tleemetry verification summary:")
     print("Verified samples:", exported_df.shape[0])
-    print("Verified samples:", exported_df.shape[1])
+    print("Verified channels:", exported_df.shape[1])
     print("Verified measurements:", exported_df.size)
     print("\n Telemetry CSV export and verification: PASSED")
-    
+
 
 finally:
 

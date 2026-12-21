@@ -642,6 +642,75 @@ try:
         print("[PASS] All evaluated finite measurements are within range.")
     print("-" * 50)
 
+    ###############################
+    ## Telemetry Quality Summary ##
+    ###############################
+
+    # Evaluate the results fo teh engineering validation checks
+    quality_checks = {
+        "Timestamp order": (
+            duplicate_timestamp_count == 0
+            and backward_timestamp_count == 0
+        ),
+        "Sampling interval consistency": irregular_interval_count == 0,
+        "Acquisition gaps": gap_count == 0,
+        "Sampling frequency available": np.isfinite(actual_sample_rate),
+        "Measurement completeness": total_missing_measurements == 0,
+        "No infinite measurements": total_infinite_measurements == 0,
+        "Physical measurement ranges": (
+            total_range_violations == 0
+            and (range_quality_df["Finite checked"] > 0).all()
+        )
+    }
+
+    # Determine whether all engineering quality checks have passed
+    all_quality_checks_passed = all(quality_checks.values())
+    
+    # Display the final acquisition summary
+    print("\nFinal telemetry acquisition summary:")
+    print("=" * 60)
+    print("Source file:", selected_file.name)
+    print("Exported file:", output_file.name)
+    print("Recorded samples:", sample_count)
+    print("Extracted channels:", extracted_channel_count)
+    print("Total measurements:", total_measurements)
+    print(f"Exported file size: {file_size_bytes:,} bytes")
+    print(f"Net timestamp span: {recording_duration:.3f} s")
+    print("=" * 60)
+
+    # Display engineering quality metrics
+    print("\nTelemetry quality metrics:")
+    print("-" * 60)
+    print("Duplicate timestamps:", duplicate_timestamp_count)
+    print("Backward timestamps:", backward_timestamp_count)
+    print("Irregular sampling intervals:", irregular_interval_count)
+    print(f"Irregular interval percentage: {irregular_interval_percentage:.4f}%")
+    print("Potential acquisition gaps:", gap_count)
+    print("Missing measurements:", total_missing_measurements)
+    print("Infinite measurements:", total_infinite_measurements)
+    print("Samples with invalid measurements:", invalid_sample_count)
+    print("Physical range violations:", total_range_violations)
+    print("-" * 60)
+
+    # Display the status of each engineering validation check
+    print("\nEngineering validation results:")
+    print("-" * 60)
+    for check_name, check_passed in quality_checks.items():
+        status = "PASS" if check_passed else "WARNING"
+        print(f"[{status}] {check_name}")
+    print("-" * 60)
+
+    # Report the overall acquisition and engineering quality status
+    print("\nOverall telemetry status:")
+    print("=" * 60)
+    print("Acquisition and CSV verification: PASSED")
+    if all_quality_checks_passed:
+        print("Telemetry quality: ALL IMPLEMENTED CHECKS PASSED")
+    else:
+        print("Telemetry quality: REVIEW REQUIRED")
+        print("Data cleaning may be required before performance analysis.")
+    print("=" * 60)
+
 finally:
 
     ################################

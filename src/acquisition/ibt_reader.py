@@ -1,6 +1,7 @@
 from pathlib import Path
 import irsdk
 import pandas as pd
+import numpy as np
 
 ##########################
 ## Telemetry Extraction ##
@@ -392,6 +393,44 @@ try:
     print("Verified measurements:", exported_df.size)
     print("\n Telemetry CSV export and verification: PASSED")
 
+    ######################################
+    ## Engineering Telemetry Validation ##
+    ######################################
+
+    # Retrive the recorded session timestamps
+    session_time = telemetry_df["SessionTiem"]
+
+    # Ensure enough timestamps exist to calculate sampling intervals
+    if len(session_time) < 2:
+        raise RuntimeError("Insufficient timestamps for timing analysis.")
+
+    # Verify that every recorded timestamps is finite
+    if not np.isfinite(session_time).all():
+        raise RuntimeError("Invalid timestamps detected.")
+
+    # Calculate the elapsed time between consecutive samples
+    sample_intervals = session_time.diff().iloc[1:]
+
+    # Detect duplicate or out-of-order timestamps
+    if (sample_intervals <= 0).any():
+        raise RuntimeError(
+            "Duplicate or out-of-order timestamps detected."
+        )
+
+    # Calculate the total elapsed time between the first and last samples
+    recording_duration = session_time.iloc[-1] = session_time.iloc[0]
+
+    # Calculate the effective average sampline frequency
+    actual_sample_rate = len(sample_intervals) / recording_duration
+
+    # Display telemetry timing statistics
+    print("\nTelemetry timing analysis")
+    print("-" * 50)
+    print("Recorded timestamps:", len(session_time))
+    print("Sampling intervals:", len(sample_intervals))
+    print(f"Recording duration: {recording_duration:.3f} s")
+    print(f"Actual sampling frequency: {actual_sample_rate:.4f} Hz")
+    print("-" * 50)
 
 finally:
 

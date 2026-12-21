@@ -497,6 +497,70 @@ try:
     print(f"Irregular interval percentage: {irregular_interval_percentage:.4f}%")
     print("Potential acquisition gaps:", gap_count)
     print("-" * 50)
+
+    ########################################
+    ## Mssing and Non-finite Measurements ##
+    ########################################
+
+    # Identify missing telemetry measurements
+    missing_mask = telemetry_df.isna()
+
+    # Count missing measurements in each telemetry channel
+    missing_counts = missing_mask.sum(axis=0)
+
+    # Calculating the total number of missing measurements
+    total_missing_measurements = missing_counts.sum()
+
+    # Identify positive and negative infinite measurements
+    infinite_mask = np.isinf(telemetry_df)
+
+    # Count infinite measurements in each telemetry channel
+    infinite_counts = infinite_mask.sum(axis=0)
+
+    # Calculate the total number of infinite measurements
+    total_infinite_measurements = infinite_counts.sum()
+
+    # Combine missing and infinite measurement masks
+    invalid_measurement_mask = missing_mask | infinite_mask
+
+    # Count invalid measurements in each channel
+    invalid_counts = invalid_measurement_mask.sum(axis=0)
+
+    # Calculate the total number of invalid measurements
+    total_invalid_measurements = invalid_counts.sum()
+
+    # Count samples containing at least one invalid measurement
+    invalid_sample_count = invalid_measurement_mask.any(axis=1).sum()
+
+    # Calculate the percentage of invalid telemetry measurements
+    invalid_measurement_percentage = (
+        total_invalid_measurements / telemetry_df.size
+    ) * 100
+
+    # Construct a channel-by-channel measurement quality summary
+    measurement_quality_df = pd.DataFrame({
+        "Missing": missing_counts,
+        "Infinite": infinite_counts,
+        "Invalid": invalid_counts
+    })
+
+    # Display the measurement quality summary
+    print("\nMeasurement quality analysis:")
+    print("-" * 50)
+    print(measurement_quality_df.to_string())
+    print("-" * 50)
+    print("Missing measurements:", total_missing_measurements)
+    print("Infinite measurements:", total_infinite_measurements)
+    print("Total invalid measurements:", total_invalid_measurements)
+    print("Affected samples:", invalid_sample_count)
+    print(f"Invalid measurement percentage: {invalid_measurement_percentage:.4f}%")
+
+    # Report whether invalid measurements were detected
+    if total_invalid_measurements > 0:
+        print("[WARNING] Invalid telemetry measurements detected.")
+    else:
+        print("[PASS] No missing or infinite measurements detected.")
+    print("-" * 50)
 finally:
 
     ################################

@@ -499,7 +499,7 @@ try:
     print("-" * 50)
 
     ########################################
-    ## Mssing and Non-finite Measurements ##
+    ## Missing and Non-finite Measurements ##
     ########################################
 
     # Identify missing telemetry measurements
@@ -561,6 +561,87 @@ try:
     else:
         print("[PASS] No missing or infinite measurements detected.")
     print("-" * 50)
+
+    #######################################
+    ## Physical measurement range checks ##
+    #######################################
+
+    # Define preliminary measurement ranges for the toyota GR86
+    TELEMETRY_RANGES = {
+        "Throttle": (0.0, 1.0),
+        "Brake": (0.0, 1.0),
+        "Speed": (0.0, 100.0),
+        "RPM": (0.0, 10000.0),
+        "Gear": (-1, 6)
+    }
+
+    # Define tolerances for floating-point boundary comparisons
+    RANGE_TOLERANCES = {
+        "Throttle": 1e-6,
+        "Brake": 1e-6
+    }
+
+    # Create a list to store channel range validation results
+    range_validation_results = []
+
+    # Evaluate each channel against its defined measurement range
+    for channel, (lower_limit, upper_limit) in TELEMETRY_RANGES.items():
+        # Retrive only finite, non-missing measurements
+        finite_values = telemetry_df.loc[
+            ~invalid_measurement_mask[channel],
+            channel
+        ]
+
+        # Retrive the numerical tolerance for the current channel
+        range_tolerance = RANGE_TOLERANCES.get(channel, 0.0)
+
+        # Evaluate measurements against tolerance-adjusted limits
+        below_limit = finite_values < (lower_limit - range_tolerance)
+        above_limit = finite_values > (upper_limit + range_tolerance)
+
+        # Combine both range violation conditions
+        range_violation_mask = below_limit | above_limit
+
+        # Count measurements outside the permitted range
+        range_violation_count = range_violation_mask.sum()
+
+        # Store the range validation results for the current channel
+        range_validation_results.append({
+            "Channel": channel,
+            "Lower limit": lower_limit,
+            "Upper limit": upper_limit,
+            "Measured minimum": finite_values.min(),
+            "Measured maximum": finite_values.max(),
+            "Finite checked": len(finite_values),
+            "Out of range": range_violation_count,
+            "Tolerance": range_tolerance
+        })
+
+    # Construct a DataFrame from the channel validation results
+    range_quality_df = pd.DataFrame(
+        range_validation_results  
+    ).set_index("Channel")
+
+    # Calculate the total number of phsyical range violations
+    total_range_violations = range_quality_df["Out of range"].sum()
+
+    # Display the physical measurement range analysis
+    print("\nPhysical measurement range analysis:")
+    print("-" * 50)
+    print(range_quality_df.to_string())
+    print("-" * 50)
+    print("Channels evaluated:", len(range_quality_df))
+    print("Total range violations:", total_range_violations)
+
+    # Report whether physical range violations were detected
+    if total_range_violations > 0:
+        print("[WARNING] Physical measurement range violations detected.")
+    elif (range_quality_df["Finite checked"] == 0).any():
+        print("[WARNING] A channel has no finite measurements to evaluate.")
+    else: 
+        print("[PASS] All evaluated finite measurements are within range.")
+    print("-" * 50)
+
 finally:
 
     ################################

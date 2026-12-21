@@ -398,7 +398,7 @@ try:
     ######################################
 
     # Retrive the recorded session timestamps
-    session_time = telemetry_df["SessionTiem"]
+    session_time = telemetry_df["SessionTime"]
 
     # Ensure enough timestamps exist to calculate sampling intervals
     if len(session_time) < 2:
@@ -418,7 +418,7 @@ try:
         )
 
     # Calculate the total elapsed time between the first and last samples
-    recording_duration = session_time.iloc[-1] = session_time.iloc[0]
+    recording_duration = session_time.iloc[-1] - session_time.iloc[0]
 
     # Calculate the effective average sampline frequency
     actual_sample_rate = len(sample_intervals) / recording_duration
@@ -432,6 +432,60 @@ try:
     print(f"Actual sampling frequency: {actual_sample_rate:.4f} Hz")
     print("-" * 50)
 
+    ##################################
+    ## Sampling Interval Statistics ##
+    ##################################
+
+    # Define nominal sampling frequency and period
+    NOMINAL_SAMPLE_RATE_HZ = 60.0
+    nominal_sample_interval = 1 / NOMINAL_SAMPLE_RATE_HZ
+
+    # Calculate descriptive statistics for the sampling intervals
+    mean_interval = sample_intervals.mean()
+    min_interval = sample_intervals.min()
+    max_interval = sample_intervals.max()
+    std_interval = sample_intervals.std(ddor=0)
+
+    # Defin the acceptable sampling interval deviation
+    INTERVAL_TOLERANCE_FRACTION = 0.10
+    interval_tolerance = (
+        nominal_sample_interval * INTERVAL_TOLERANCE_FRACTION
+    )
+
+    # Calculate the absolute deviation from the nominal interval
+    interval_deviation = (
+        sample_intervals - nominal_sample_interval
+    ).abs()
+
+    # Identify intervals outside the acceptable tolerance
+    irregular_intervals = interval_deviation > interval_tolerance
+
+    # Count the number of irregular intervals
+    irregular_interval_count = irregular_intervals.sum()
+
+    # Calculate the percentage of irregular sampling intervals
+    irregular_interval_percentage = (
+        irregular_interval_count / len(sample_intervals)
+    )*100
+
+    # Define the threshold for potential acquisition gaps
+    gap_threshold = 1.5 * nominal_sample_interval
+
+    # Count intervals exceeding the gap threshold
+    gap_count = (sample_intervals > gap_threshold).sum()
+
+    # Display sampling interval statistics in milliseconds
+    print("\nSampling interval analysis:")
+    print("-" * 50)
+    print(f"Nominal interval: {nominal_sample_interval * 1000:.4f} ms")
+    print(f"Mean interval: {mean_interval * 1000:.4f} ms")
+    print(f"Minimum interval: {min_interval * 1000:.4f} ms")
+    print(f"Maximum interval: {max_interval * 1000:.4f} ms")
+    print(f"Standard deviation: {std_interval * 1000:.4f} ms")
+    print("Irregular intervals:", irregular_interval_count)
+    print(f"Irregular interval percentage: {irregular_interval_percentage:.4f}%")
+    print("Potential acquisition gaps:", gap_count)
+    print("-" * 50)
 finally:
 
     ################################

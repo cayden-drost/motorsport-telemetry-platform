@@ -411,17 +411,28 @@ try:
     # Calculate the elapsed time between consecutive samples
     sample_intervals = session_time.diff().iloc[1:]
 
-    # Detect duplicate or out-of-order timestamps
+    # Count timestamp irregularities
+    duplicate_timestamp_count = (sample_intervals == 0).sum()
+    backward_timestamp_count = (sample_intervals < 0).sum()
+    print("Duplicate timestamps:", duplicate_timestamp_count)
+    print("Backward timestamps:", backward_timestamp_count)
+
+    # Warm the user if timestamp irregularities are detected
     if (sample_intervals <= 0).any():
-        raise RuntimeError(
-            "Duplicate or out-of-order timestamps detected."
-        )
+        print("[WARNING] Duplicate or out-of-order timestamps detected.")
+
+        # Display the affected sampling intervals
+        print(sample_intervals[sample_intervals <= 0].to_string())
 
     # Calculate the total elapsed time between the first and last samples
     recording_duration = session_time.iloc[-1] - session_time.iloc[0]
 
     # Calculate the effective average sampline frequency
-    actual_sample_rate = len(sample_intervals) / recording_duration
+    if recording_duration > 0 and backward_timestamp_count == 0:
+        actual_sample_rate = len(sample_intervals) / recording_duration
+    else:
+        actual_sample_rate = np.nan
+        print("[WARNING] Reliable smapling frequency could not be established.")
 
     # Display telemetry timing statistics
     print("\nTelemetry timing analysis")
@@ -444,7 +455,7 @@ try:
     mean_interval = sample_intervals.mean()
     min_interval = sample_intervals.min()
     max_interval = sample_intervals.max()
-    std_interval = sample_intervals.std(ddor=0)
+    std_interval = sample_intervals.std(ddof=0)
 
     # Defin the acceptable sampling interval deviation
     INTERVAL_TOLERANCE_FRACTION = 0.10

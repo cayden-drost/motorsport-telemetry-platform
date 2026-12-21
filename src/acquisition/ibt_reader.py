@@ -14,42 +14,63 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2] # Determines where the projec
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 # Define the directory for processed telemetry files
-PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
+processed_data_dir = PROJECT_ROOT / "data" / "processed"
 
-# Find all IBT telemetry files
-ibt_files = sorted(RAW_DATA_DIR.glob("*.ibt"))
+##########################################
+## Defining Required Telemetry Channels ##
+##########################################
 
-# Display file discovery results
-print("Project directory:", PROJECT_ROOT)
-print("Telemetry directory:", RAW_DATA_DIR)
-print("Number of IBT files:", len(ibt_files))
+# Minimum channles required for core driver performance analysis
+REQUIRED_CHANNELS = [
+    #Timing and track position
+    "SessionTime",
+    "Lap",
+    "LapDist",
+    "LapDistPct",
+    "LapLastLapTime",
+    # Driver inputs
+    "Throttle",
+    "Brake",
+    "SteeringWheelAngle",
+    #Vehicle performance
+    "Speed",
+    "RPM",
+    "Gear",
+    # Lap classification
+    "OnPitRoad",
+    "PlayerCarMyIncidentCount"
+]
 
-for file in ibt_files:
-    print("Found:", file.name)
+#############################
+## File discovery function ##
+#############################
+
+def discover_ibt_files(raw_data_dir):
+    """Discover available IBT telemetry files."""
+
+    # Find and sort all IBT telemetry files
+    ibt_files = sorted(raw_data_dir.glob("*.ibt"))
+
+    # Verify that at least one telemetry file exists
+    if not ibt_files:
+        raise FileNotFoundError(
+            "No IBT telemetry fiels found in the raw data directory."
+        )
+
+    # Deisplay file discovery results
+    print("Telemetry directory:", raw_data_dir)
+    print("Number of IBT files:", len(ibt_files))
+    for file in ibt_files:
+        print("Found:", file.name)
+    return ibt_files
 
 #################################
-## Opening the IBT Binary File ##
+## Channel validation function ##
 #################################
 
-# Verify that at least one telemetry file exists
-if not ibt_files:
-    raise FileNotFoundError("No IBT telemetry files found in the raw data directory.")
-
-# Select the first available telemetry file
-selected_file = ibt_files[0]
-
-print("\nSelected telemetry file:", selected_file.name)
-
-# Create an iRacing binary telemetry reader
-ibt = irsdk.IBT()
-
-# Attempt to access the telemetry file
-try:
-
-    # Open the selected telemetry file
-    ibt.open(str(selected_file))
-    print("IBT telemetry file opened successfully.")
-
+def validate_ibt_channels(ibt):
+    """Discover and validate required iRacing telemetry channells."""
+    
     ##############################################
     ## Discovering Available Telemetry Channels ##
     ##############################################
@@ -59,7 +80,9 @@ try:
 
     #Verify that telemetry channels were retrieved
     if not channel_names:
-        raise RuntimeError("No telemetry channels could be retrieved.")
+        raise RuntimeError(
+            "No telemetry channels could be retrieved."
+        )
 
     # Display the number of available channels
     print("\nNumber of telemetry channels:", len(channel_names))
@@ -69,32 +92,7 @@ try:
         print(f"{index:03d}. {channel}")
 
     print("=" * 50)
-
-    ##########################################
-    ## Defining Required Telemetry Channels ##
-    ##########################################
-
-    # Minimum channles required for core driver performance analysis
-    REQUIRED_CHANNELS = [
-        #Timing and track position
-        "SessionTime",
-        "Lap",
-        "LapDist",
-        "LapDistPct",
-        "LapLastLapTime",
-        # Driver inputs
-        "Throttle",
-        "Brake",
-        "SteeringWheelAngle",
-        #Vehicle performance
-        "Speed",
-        "RPM",
-        "Gear",
-        # Lap classification
-        "OnPitRoad",
-        "PlayerCarMyIncidentCount"
-    ]
-
+    
     ########################################
     ## Validating Required Telemetry Data ##
     ########################################
@@ -133,8 +131,12 @@ try:
     # All required channels were found
     print("\nChannel discovery and validation: PASSED")
 
-   
+    #########################################
+    ## Measurement and extraction function ##
+    #########################################
 
+    def extract_telemetry(ibt):
+        """Extract required telemetry measurements and verify sample alightment."""
     ############################################
     ## Extracting Required Telemetry Channels ##
     ############################################
@@ -218,6 +220,14 @@ try:
     print("=" * 50)
     print("\nTelemetry extraction: PASSED")
 
+    return telemetry_data
+
+def build_telemetry_dataframe(telemetry_data):
+    """Construct and verify a DataFrame from extracted telemetry measurements."""
+
+    # Determine the expected DataFrame dimensions
+    sample_count = len(telemetry_data["SessionTime"])
+    total_measurements = sample_count * len(telemetry_data)
     ######################################
     ## Constructing Telemetry Dataframe ##
     ######################################
@@ -323,22 +333,67 @@ try:
     print("=" * 50)
     print("\nDataFrame construction and validation: PASSED")
 
+    return telemetry_df
+
+def read_ibt(file_path):
+    """Read an iRacing IBT file and return a validated telemetry DataFrame."""
+
+    # Convert teh supplied file path into a path object
+    file_path = Path(file_path)
+
+    # Verify that the telemetry file exists
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"Telemetry file not found: {file_path}"
+        )
+
+    # Create the iRacing binary telemetry reader
+    ibt = irsdk.IBT()
+
+    try:
+        # Open the telemetry file
+        ibt.open(str(file_path))
+        print("IBT telemetry file opened successfully.")
+
+        # Validate the available telemetry channels
+        validate_ibt_channels(ibt)
+
+        # Extract telemetry measurements
+        telemetry_data = extract_telemetry(ibt)
+
+        # Construct the validated telemetry DataFrame
+        telemetry_df = build_telemetry_dataframe(telemetry_data)
+
+        return telemetry_df
+
+    finally:
+
+        # Release the telemetry file and associated resources
+        ibt.close()
+        print("\nIBT telemetry reader resources released.")
+
+def export_telemetry_csv(
+        telemetry_df,
+        selected_file,
+        processed_data_dir
+):
+    """Export telemetry measurements and verify the resulting CSV files"""
     ################################
     ## Exporting Telemetry to CSV ##
     ################################
 
     # Create the processed telemetry directory if it does not exist
-    PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    processed_data_dir.mkdir(parents=True, exist_ok=True)
 
     # Generate the CSV output path using the origianl telemetry filename
-    output_file = PROCESSED_DATA_DIR / f"{selected_file.stem}.csv"
+    output_file = processed_data_dir / f"{selected_file.stem}.csv"
 
     # Display the location of the processed telemetry file
-    print("\nTelemetry output directory:", PROCESSED_DATA_DIR)
+    print("\nTelemetry output directory:", processed_data_dir)
     print("Telemetry output file:", output_file)
 
     # Confirm that the output directory exists
-    print("Output directory exists:", PROCESSED_DATA_DIR.is_dir())
+    print("Output directory exists:", processed_data_dir.is_dir())
 
     # Export the validated telemetry DataFrame to CSV
     telemetry_df.to_csv(
@@ -392,6 +447,21 @@ try:
     print("Verified channels:", exported_df.shape[1])
     print("Verified measurements:", exported_df.size)
     print("\n Telemetry CSV export and verification: PASSED")
+
+    return output_file, file_size_bytes
+
+def validate_telemetry_quality(telemetry_df):
+    """Evaluate the engineering quality of recorded telemetry"""
+
+# Create an iRacing binary telemetry reader
+ibt = irsdk.IBT()
+
+# Attempt to access the telemetry file
+try:
+
+    # Open the selected telemetry file
+    ibt.open(str(selected_file))
+    print("IBT telemetry file opened successfully.")
 
     ######################################
     ## Engineering Telemetry Validation ##

@@ -14,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2] # Determines where the projec
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
 
 # Define the directory for processed telemetry files
-processed_data_dir = PROJECT_ROOT / "data" / "processed"
+PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
 
 ##########################################
 ## Defining Required Telemetry Channels ##
@@ -135,8 +135,8 @@ def validate_ibt_channels(ibt):
     ## Measurement and extraction function ##
     #########################################
 
-    def extract_telemetry(ibt):
-        """Extract required telemetry measurements and verify sample alightment."""
+def extract_telemetry(ibt):
+    """Extract required telemetry measurements and verify sample alightment."""
     ############################################
     ## Extracting Required Telemetry Channels ##
     ############################################
@@ -453,16 +453,6 @@ def export_telemetry_csv(
 def validate_telemetry_quality(telemetry_df):
     """Evaluate the engineering quality of recorded telemetry"""
 
-# Create an iRacing binary telemetry reader
-ibt = irsdk.IBT()
-
-# Attempt to access the telemetry file
-try:
-
-    # Open the selected telemetry file
-    ibt.open(str(selected_file))
-    print("IBT telemetry file opened successfully.")
-
     ######################################
     ## Engineering Telemetry Validation ##
     ######################################
@@ -735,18 +725,6 @@ try:
 
     # Determine whether all engineering quality checks have passed
     all_quality_checks_passed = all(quality_checks.values())
-    
-    # Display the final acquisition summary
-    print("\nFinal telemetry acquisition summary:")
-    print("=" * 60)
-    print("Source file:", selected_file.name)
-    print("Exported file:", output_file.name)
-    print("Recorded samples:", sample_count)
-    print("Extracted channels:", extracted_channel_count)
-    print("Total measurements:", total_measurements)
-    print(f"Exported file size: {file_size_bytes:,} bytes")
-    print(f"Net timestamp span: {recording_duration:.3f} s")
-    print("=" * 60)
 
     # Display engineering quality metrics
     print("\nTelemetry quality metrics:")
@@ -770,6 +748,57 @@ try:
         print(f"[{status}] {check_name}")
     print("-" * 60)
 
+    # Return the engineering quality validation results
+    return {
+        "checks": quality_checks,
+        "all_passed": all_quality_checks_passed,
+        "recording_duration": recording_duration
+    }
+
+def main():
+    """Execute the standalone telemetry acquisition pipeline."""
+
+    # Display the project directory
+    print("Project directory:", PROJECT_ROOT)
+
+    # Discover and select a telemetry recording
+    ibt_files = discover_ibt_files(RAW_DATA_DIR)
+    selected_file = ibt_files[0]
+    print("\nSelected telemetry file:", selected_file.name)
+
+    # Read and validate the telemetry file
+    telemetry_df = read_ibt(selected_file)
+
+    # Ecport and verify the telemetry CSV
+    output_file, file_size_bytes = export_telemetry_csv(
+        telemetry_df,
+        selected_file,
+        PROCESSED_DATA_DIR
+    )
+
+    # Evaluate engineering telemetry quality
+    quality_report = validate_telemetry_quality(telemetry_df)
+
+    # Determine the dimensions of the acquired telemetry
+    sample_count, extracted_channel_count = telemetry_df.shape
+    total_measurements = telemetry_df.size
+
+    # Retrieve final engineering quality results
+    recording_duration = quality_report["recording_duration"]
+    all_quality_checks_passed = quality_report["all_passed"]
+
+    # Display the final acquisition summary
+    print("\nFinal telemetry acquisition summary:")
+    print("=" * 60)
+    print("Source file:", selected_file.name)
+    print("Exported file:", output_file.name)
+    print("Recorded samples:", sample_count)
+    print("Extracted channels:", extracted_channel_count)
+    print("Total measurements:", total_measurements)
+    print(f"Exported file size: {file_size_bytes:,} bytes")
+    print(f"Net timestamp span: {recording_duration:.3f} s")
+    print("=" * 60)
+
     # Report the overall acquisition and engineering quality status
     print("\nOverall telemetry status:")
     print("=" * 60)
@@ -781,13 +810,6 @@ try:
         print("Data cleaning may be required before performance analysis.")
     print("=" * 60)
 
-finally:
-
-    ################################
-    ## Closing the Telemetry File ##
-    ################################
-
-    # Release the telemetry file and associated resources
-    ibt.close()
-
-    print("\nIBT telemetry reader resources released.")
+# Execute the acquisition pipeline only when run directly
+if __name__ == "__main__":
+    main()

@@ -21,25 +21,31 @@ PROCESSED_DATA_DIR = PROJECT_ROOT / "data" / "processed"
 ##########################################
 
 # Minimum channles required for core driver performance analysis
-REQUIRED_CHANNELS = [
+IRACING_CHANNEL_MAP = {
     #Timing and track position
-    "SessionTime",
-    "Lap",
-    "LapDist",
-    "LapDistPct",
-    "LapLastLapTime",
+    "SessionTime": "session_time",
+    "Lap": "lap_number",
+    "LapDist": "lap_distance",
+    "LapDistPct": "lap_progress",
+    "LapLastLapTime": "last_lap_time",
     # Driver inputs
-    "Throttle",
-    "Brake",
-    "SteeringWheelAngle",
+    "Throttle": "throttle",
+    "Brake": "brake",
+    "SteeringWheelAngle": "steering_wheel_angle",
     #Vehicle performance
-    "Speed",
-    "RPM",
-    "Gear",
+    "Speed": "vehicle_speed",
+    "RPM": "engine_speed",
+    "Gear": "gear",
     # Lap classification
-    "OnPitRoad",
-    "PlayerCarMyIncidentCount"
-]
+    "OnPitRoad": "on_pit_road",
+    "PlayerCarMyIncidentCount": "driver_incident_count"
+}
+
+# Retrive the native iRacing channel names
+REQUIRED_CHANNELS = list(IRACING_CHANNEL_MAP.keys())
+
+# Retrive the standardized telemetry channel names
+STANDARDIZED_CHANNELS = list(IRACING_CHANNEL_MAP.values())
 
 #############################
 ## File discovery function ##
@@ -372,6 +378,62 @@ def read_ibt(file_path):
         ibt.close()
         print("\nIBT telemetry reader resources released.")
 
+def standardize_channel_names(telemetry_df):
+    """Convert native iRacing channel names into standardized telemetry name."""
+
+    # Verify that the input contains the expected native channels
+    if telemetry_df.columns.tolist() != REQUIRED_CHANNELS:
+        raise RuntimeError(
+            "Native telemetry channels do not match the expected schema."
+        )
+
+    # Verify that standardized channel anmes are unique
+    if len(set(STANDARDIZED_CHANNELS)) != len(STANDARDIZED_CHANNELS):
+        raise RuntimeError(
+            "Duplicate standardized telemetry channel names detected."
+        )
+
+    # Rename the telemetry DataFrame columns
+    standardized_df = telemetry_df.rename(
+        columns=IRACING_CHANNEL_MAP
+    )
+
+    # Verify the resulting channel names and order
+    if standardized_df.columns.tolist() != STANDARDIZED_CHANNELS:
+        raise RuntimeError(
+            "Telemetry channel standardization failed."
+        )
+
+    # Construct the reserve channel mapping
+    reserve_channel_map = {
+        standardized_name: native_name
+        for native_name, standardized_name in IRACING_CHANNEL_MAP.items()
+    }
+
+    # Resotre the original channel names for verification
+    restored_df = standardized_df.rename(
+        columns=reserve_channel_map
+    )
+
+    # Verify that all telemetry measurements were preserved
+    pd.testing.assert_frame_equal(
+        telemetry_df,
+        restored_df,
+        check_dtype=True,
+        check_exact=True
+    )
+
+    # Display the implemented channel mapping
+    print("\nTelemetry channel standardization:")
+    print("-" * 50)
+    for native_name, standardized_name in IRACING_CHANNEL_MAP.items():
+        print(f"{native_name} -> {standardized_name}")
+    print("-" * 50)
+    print("Channel standardization: PASSED")
+    print("Original measurement preservation: PASSED")
+
+    return standardized_df
+
 def export_telemetry_csv(
         telemetry_df,
         selected_file,
@@ -458,7 +520,7 @@ def validate_telemetry_quality(telemetry_df):
     ######################################
 
     # Retrive the recorded session timestamps
-    session_time = telemetry_df["SessionTime"]
+    session_time = telemetry_df["session_time"]
 
     # Ensure enough timestamps exist to calculate sampling intervals
     if len(session_time) < 2:
@@ -628,17 +690,17 @@ def validate_telemetry_quality(telemetry_df):
 
     # Define preliminary measurement ranges for the toyota GR86
     TELEMETRY_RANGES = {
-        "Throttle": (0.0, 1.0),
-        "Brake": (0.0, 1.0),
-        "Speed": (0.0, 100.0),
-        "RPM": (0.0, 10000.0),
-        "Gear": (-1, 6)
+        "throttle": (0.0, 1.0),
+        "brake": (0.0, 1.0),
+        "vehicle_speed": (0.0, 100.0),
+        "engine_speed": (0.0, 10000.0),
+        "gear": (-1, 6)
     }
 
     # Define tolerances for floating-point boundary comparisons
     RANGE_TOLERANCES = {
-        "Throttle": 1e-6,
-        "Brake": 1e-6
+        "throttle": 1e-6,
+        "brake": 1e-6
     }
 
     # Create a list to store channel range validation results
@@ -766,8 +828,11 @@ def main():
     selected_file = ibt_files[0]
     print("\nSelected telemetry file:", selected_file.name)
 
-    # Read and validate the telemetry file
-    telemetry_df = read_ibt(selected_file)
+    # Acquire telemetry using the native iRacing channel names
+    raw_telemetry_df = read_ibt(selected_file)
+
+    # Convert native channels to standardized names
+    telemetry_df = standardize_channel_names(raw_telemetry_df)
 
     # Ecport and verify the telemetry CSV
     output_file, file_size_bytes = export_telemetry_csv(

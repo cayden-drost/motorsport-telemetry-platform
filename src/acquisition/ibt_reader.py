@@ -41,12 +41,159 @@ IRACING_CHANNEL_MAP = {
     "PlayerCarMyIncidentCount": "driver_incident_count"
 }
 
+# Define the application's standardized engineering units
+STANDARDIZED_CHANNEL_UNITS = {  
+    #Timint and track position
+    "session_time": "s",
+    "lap_number": "count",
+    "lap_distance": "m",
+    "lap_progress": "fraction",
+    "last_lap_time": "s",
+
+    # Driver inputs
+    "throttle": "fraction",
+    "brake": "fraction",
+    "steering_wheel_angle": "rad",
+
+    # Vehicle performance
+    "vehicle_speed": "m/s",
+    "engine_speed": "rpm",
+    "gear": "gear_index",
+
+    # Lap classification
+    "on_pit_road": "bool",
+    "driver_incident_count": "count"
+}
+
+# Define the engineering units of incoming iRacing measurements
+# Keys correspond to channel names after channel name standardization
+IRACING_SOURCE_UNITS = {
+    "session_time": "s",
+    "lap_number": "count",
+    "lap_distance": "m",
+    "lap_progress": "fraction",
+    "last_lap_time": "s",
+
+    "throttle": "fraction",
+    "brake": "fraction",
+    "steering_wheel_angle": "rad",
+
+    "vehicle_speed": "m/s",
+    "engine_speed": "rpm",
+    "gear": "gear_index",
+
+    "on_pit_road": "bool",
+    "driver_incident_count": "count"
+}
+
+# Define supported engineering unit conversion factors
+UNIT_CONVERSION_FACTORS = {
+    # Vehicle speed conversions
+     ("km/h", "m/s"): 1 / 3.6,
+    ("mph", "m/s"): 0.44704,
+
+    # Angular measurement conversions
+    ("deg", "rad"): np.pi / 180,
+
+    # Percentage conversions
+    ("percent", "fraction"): 0.01,
+
+    # Time conversions
+    ("ms", "s"): 0.001,
+
+    # Engine speed conversions
+    ("rad/s", "rpm"): 60 / (2 * np.pi)
+}
 # Retrive the native iRacing channel names
 REQUIRED_CHANNELS = list(IRACING_CHANNEL_MAP.keys())
 
 # Retrive the standardized telemetry channel names
 STANDARDIZED_CHANNELS = list(IRACING_CHANNEL_MAP.values())
+def normalize_telemetry_units(telemetry_df, source_units):
+    """Convert telemetry measurements to standardized engineering units."""
 
+    # Verify the expected standardized telemetry channels
+    if telemetry_df.columns.tolist() != STANDARDIZED_CHANNELS:
+        raise RuntimeError(
+            "Telemetry channels do not match the standardized schema."
+        )
+
+    # Verify that source units exist for every telemetry channel
+    if set(source_units) != set(STANDARDIZED_CHANNELS):
+        raise RuntimeError(
+            "Source unit definitons do not match telemetry channels."
+        )
+
+    # Verify that all target engineering units are defined
+    if set(STANDARDIZED_CHANNEL_UNITS) != set(STANDARDIZED_CHANNELS):
+        raise RuntimeError(
+            "Standardized engineering unit definitions are incomplete"
+        )
+
+    # Create a separate DataFrame for unit normalization
+    normalized_df = telemetry_df.copy()
+
+    # Display the engineering unit normalization results
+    print("\nTelemetry engineering unit normalization:")
+    print("-" * 60)
+
+    # Evaluate each standardization telemetry channel
+    for channel in STANDARDIZED_CHANNELS:   
+
+        # Retrieve the original and target units
+        source_unit = source_units[channel]
+        target_unit = STANDARDIZED_CHANNEL_UNITS[channel]
+
+        # Skip conversion if the measurement is already standardized
+        if source_unit == target_unit:
+            print(f"[PASS] {channel}: {target_unit} - No conversion required")
+            continue
+
+        # Construct the unit conversion lookup key
+        conversion_key = (source_unit, target_unit)
+
+        # Verify that the required conversion is supported
+        if conversion_key not in UNIT_CONVERSION_FACTORS:
+            raise RuntimeError(
+                f"Unsupported unit conversion for {channel}: "
+                f"{source_unit} -> {target_unit}"
+            )
+
+        # Retrieve the required conversion factor
+        conversion_factor = UNIT_CONVERSION_FACTORS[conversion_key]
+
+        # Convert the entire telemetry channel
+        normalized_df[channel] = (
+            normalized_df[channel] * conversion_factor
+        )
+
+        print(
+            f"[PASS] {channel}: "
+            f"{source_unit} -> {target_unit}"
+        )
+
+    # Verify that unit normalization preserved the DataFrame dimensions
+    if normalized_df.shape != telemetry_df.shape:
+        raise RuntimeError(
+            "DataFrame dimensions changed during unit normalization"
+        )
+
+    # Verify that channel names and sample indexes were preserved
+    if not normalized_df.columns.equals(telemetry_df.columns):
+        raise RuntimeError(
+            "Channel names changed during unit normalization"
+        )
+
+    if not normalized_df.index.equals(telemetry_df.index):
+        raise RuntimeError(
+            "Sample indexes changed during unit normalization."
+        )
+
+    print("-" * 60)
+    print("Telemetry engineering unit normalization: PASSED")
+
+    return normalized_df
+    
 #############################
 ## File discovery function ##
 #############################
@@ -405,14 +552,14 @@ def standardize_channel_names(telemetry_df):
         )
 
     # Construct the reserve channel mapping
-    reserve_channel_map = {
+    reverse_channel_map = {
         standardized_name: native_name
         for native_name, standardized_name in IRACING_CHANNEL_MAP.items()
     }
 
     # Resotre the original channel names for verification
     restored_df = standardized_df.rename(
-        columns=reserve_channel_map
+        columns=reverse_channel_map
     )
 
     # Verify that all telemetry measurements were preserved
@@ -832,7 +979,14 @@ def main():
     raw_telemetry_df = read_ibt(selected_file)
 
     # Convert native channels to standardized names
-    telemetry_df = standardize_channel_names(raw_telemetry_df)
+    named_telemetry_df = standardize_channel_names(raw_telemetry_df)
+
+    # Convert measurements to standardized engineering units
+    telemetry_df = normalize_telemetry_units(
+        named_telemetry_df,
+        IRACING_SOURCE_UNITS
+    )
+
 
     # Ecport and verify the telemetry CSV
     output_file, file_size_bytes = export_telemetry_csv(

@@ -2,6 +2,7 @@ from pathlib import Path
 import irsdk
 import pandas as pd
 import numpy as np
+from pprint import pprint
 
 ##########################
 ## Telemetry Extraction ##
@@ -102,8 +103,12 @@ UNIT_CONVERSION_FACTORS = {
     ("ms", "s"): 0.001,
 
     # Engine speed conversions
-    ("rad/s", "rpm"): 60 / (2 * np.pi)
-}
+    ("rad/s", "rpm"): 60 / (2 * np.pi),
+
+    # Distance conversion
+    ("km", "m"): 1000.0,
+    ("mi", "m"): 1609.344
+    }
 # Retrive the native iRacing channel names
 REQUIRED_CHANNELS = list(IRACING_CHANNEL_MAP.keys())
 
@@ -524,6 +529,283 @@ def read_ibt(file_path):
         # Release the telemetry file and associated resources
         ibt.close()
         print("\nIBT telemetry reader resources released.")
+
+def read_ibt_session_info(file_path):
+    """Retrieve structured session information from an iRacing IBT file."""
+
+    # Convert the supplied file path into a Path object
+    file_path = Path(file_path)
+
+    # Verify tha tthe telemetry file exists
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"Telemetry file not found: {file_path}"
+        )
+
+    # Create an iRacing session information reader
+    session_reader = irsdk.IRSDK()
+
+    try:
+        # opern the recorded IBT file for session information access
+        if not session_reader.startup(test_file=str(file_path)):
+            raise RuntimeError(
+                "Unable to initialize the session information reader."
+            )
+
+        # Retrieve the main session information sections
+        session_info = {
+            "WeekendInfo": session_reader["WeekendInfo"],
+            "DriverInfo": session_reader["DriverInfo"],
+            "SessionInfo": session_reader["SessionInfo"]
+        }
+
+        # Verify that session information was retrieved
+        for section, data in session_info.items():
+            if not isinstance(data, dict) or not data:
+                raise RuntimeError(
+                    f"Unable to retrieve session information: {section}"
+                )
+
+        # Return the retrieved session information
+        return session_info
+
+    finally:
+        # Release the session information reader resources
+        session_reader.shutdown()
+
+def extract_track_info(session_info):
+    """Extract track informoation from iRacing session MetaData."""
+
+    # Retrieve the weekend information dictionary
+    weekend_info = session_info["WeekendInfo"]
+
+    # Construct a standardized track information dictionary
+    track_info = {
+        "track_name": weekend_info.get("TrackDisplayName"),
+        "track_configuration": weekend_info.get("TrackConfigName"),
+        "source_track_id": weekend_info.get("TrackID"),
+        "track_length_raw": weekend_info.get("TrackLength")
+    }
+
+    # Verify that the track name was retrieved
+    if not track_info["track_name"]:
+        raise RuntimeError(
+            "Unable to retrieve the track name."
+        )
+    return track_info
+
+def extract_vehicle_info(session_info):
+    """Extract the player's vehicle information"""
+
+    # Retrieve the driver information dictionary
+    driver_info = session_info["DriverInfo"]
+
+    # Retrieve the player's car index and list of drivers
+    player_car_idx = driver_info.get("DriverCarIdx")
+    drivers = driver_info.get("Drivers")
+
+    # Verify that player identification information exists
+    if player_car_idx is None or not isinstance(drivers, list):
+        raise RuntimeError(
+            "Unable to retrieve player identification information."
+        )
+
+    # Locate teh player's entry in the driver list
+    player_driver = None
+    for driver in drivers:
+        if driver.get("CarIdx") == player_car_idx:
+            player_driver = driver
+            break
+
+    # Verify that the player's entry was found
+    if player_driver is None: 
+        raise RuntimeError(
+            "Unable to identify the player's vehicle."
+        )
+
+    # Construct the standardized vehicle information dictionary
+    vehicle_info = {
+        "vehicle_name": player_driver.get("CarScreenName"),
+        "source_vehicle_id": player_driver.get("CarID"),
+        "source_vehicle_path": player_driver.get("CarPath"),
+        "vehicle_class": player_driver.get("CarClassShortName") or None
+    }
+
+    # Verify that the vehicle name was retrieved
+    if not vehicle_info["vehicle_name"]:
+        raise RuntimeError(
+            "Unable to retrieve the vehicle name"
+        )
+
+    return vehicle_info
+
+def read_ibt_session_number(file_path):
+    """Identify the session number associated with the recording."""
+
+    # Create the iRacing binary telemetry reader
+    ibt = irsdk.IBT()
+
+    try:
+        # Open the telemetry file
+        ibt.open(str(file_path))
+
+        # Retrive the recorded session numbers
+        session_numbers = ibt.get_all("SessionNum")
+
+        # Verify that session numbers were retrieved
+        if session_numbers is None or len(session_numbers) == 0:
+            raise RuntimeError(
+                "Unable to retrieve recorded session numbers."
+            )
+
+        # Identify the unique session numbers
+        unique_session_numbers = set(session_numbers)
+
+        # Verify that teh recording contains only one session
+        if len(unique_session_numbers) != 1:
+            raise RuntimeError(
+                "Multiple session numbers detected in the recording."
+            )
+
+        # Retrun the recorded session number
+        return session_numbers[0]
+
+    finally:
+        # Release telemetry file resources
+        ibt.close()
+
+def extract_session_info(session_info, recorded_session_number):
+    """Extract metadata for the recorded telemetry session."""
+
+    # Retrieve teh event and session information
+    weekend_info = session_info["WeekendInfo"]
+    session_details = session_info["SessionInfo"]
+
+    # Retrieve the list of available sessions
+    sessions = session_details.get("Sessions")
+
+    # Verify that session information exists
+    if not isinstance(sessions, list) or not sessions:
+        raise RuntimeError(
+            "No session information was retreived."
+        )
+
+    # Locate the recorded session
+    selected_session = None
+
+    for session in sessions:
+        if session.get("SessionNum") == recorded_session_number:
+            selected_session = session
+            break
+
+    # Verify that the recorded session was identified
+    if selected_session is None:
+        raise RuntimeError(
+            "Unable to identify the recorded session."
+        )
+
+    # Construct the standardized session metadata
+    session_metadata = {
+        "session_number": recorded_session_number,
+        "session_type": selected_session.get("SessionType"),
+        "session_name": selected_session.get("SessionName"),
+        "event_type": weekend_info.get("EventType"),
+        "source_session_id": weekend_info.get("SessionID"),
+        "source_subsession_id": weekend_info.get("SubSessionID")
+    }
+
+    # Verify that the session type was retrieved
+    if not session_metadata["session_type"]:
+        raise RuntimeError(
+            "Unable to retrieve the session type."
+        )
+
+    return session_metadata
+
+def normalize_track_length(track_length_raw):
+    """convert the reported track length into meters"""
+
+    # Return None if track length information is unavailable
+    if track_length_raw is None:
+        return None
+
+    # Verify the exptected track length representation
+    if not isinstance(track_length_raw, str):
+        raise RuntimeError(
+            "Invalid track length representation."
+        )
+
+    # Separate the numerical measurement from its unit
+    length_parts = track_length_raw.strip().split()
+
+    # Verify that both a measurement and unit exist
+    if len(length_parts) != 2:
+        raise RuntimeError(
+            f"Invalid track length format: {track_length_raw}"
+        )
+
+    # Retrieve the numerical measurement and source unit
+    length_value = float(length_parts[0])
+    source_unit = length_parts[1].lower()
+
+    # Convert the track length into meters when necessary
+    if source_unit == "m":
+        track_length_m = length_value
+    else:
+        conversion_key = (source_unit, "m")
+
+        if conversion_key not in UNIT_CONVERSION_FACTORS:
+            raise RuntimeError(
+                f"Unsupported track length unit: {source_unit}"
+            )
+
+        track_length_m = (
+            length_value * UNIT_CONVERSION_FACTORS[conversion_key]
+        )
+
+    # Verify that teh standardized track length is valid
+    if not np.isfinite(track_length_m) or track_length_m <= 0:
+        raise RuntimeError(
+            "Invalid standardized track length."
+        )
+
+    return track_length_m
+
+def build_ibt_metadata(file_path):
+    """Construct standardized metadata for an iRacing recording."""
+
+    # Convert the supplied file path into a Path object
+    file_path = Path(file_path)
+
+    # Retrieve the origianl iRacing session information
+    session_info = read_ibt_session_info(file_path)
+
+    # Extract and standardize the track information
+    track_info = extract_track_info(session_info)
+    track_info["track_length_m"] = normalize_track_length(
+        track_info["track_length_raw"]
+    )
+
+    # Extract the player's vehicle information
+    vehicle_info = extract_vehicle_info(session_info)
+
+    # Identify and extract the recorded session information
+    recorded_session_number = read_ibt_session_number(file_path)
+    session_metadata = extract_session_info(
+        session_info,
+        recorded_session_number
+    )
+
+    # Construct the complete standardized metadata dictionary
+    metadata = {
+        "simulator": "iRacing",
+        "source_file_name": file_path.name,
+        "track": track_info,
+        "vehicle": vehicle_info,
+        "session": session_metadata
+    }
+
+    return metadata
 
 def standardize_channel_names(telemetry_df):
     """Convert native iRacing channel names into standardized telemetry name."""
@@ -974,6 +1256,15 @@ def main():
     ibt_files = discover_ibt_files(RAW_DATA_DIR)
     selected_file = ibt_files[0]
     print("\nSelected telemetry file:", selected_file.name)
+
+    # Extract and validate standardized recording metadata
+    metadata = build_ibt_metadata(selected_file)
+
+    # Display standardized metadata
+    print("\nTelemetry Recording Metadata:")
+    print("=" * 60)
+    pprint(metadata)
+    print("=" * 60)
 
     # Acquire telemetry using the native iRacing channel names
     raw_telemetry_df = read_ibt(selected_file)

@@ -110,25 +110,123 @@ UNIT_CONVERSION_FACTORS = {
     ("mi", "m"): 1609.344
     }
 # Retrive the native iRacing channel names
-REQUIRED_CHANNELS = list(IRACING_CHANNEL_MAP.keys())
+IRACING_SUPPORTED_CHANNELS = list(IRACING_CHANNEL_MAP.keys())
 
 # Retrive the standardized telemetry channel names
 STANDARDIZED_CHANNELS = list(IRACING_CHANNEL_MAP.values())
+# Define the standardized channels required for core performance analysis
+REQUIRED_STANDARDIZED_CHANNELS = [
+    "session_time",
+    "lap_number",
+    "lap_distance",
+    "lap_progress",
+    "throttle",
+    "brake",
+    "steering_wheel_angle",
+    "vehicle_speed",
+    "gear"
+]
+
+# Define channels that support additional engineering analyses
+OPTIONAL_STANDARDIZED_CHANNELS = [
+    "last_lap_time",
+    "engine_speed",
+    
+    "on_pit_road",
+    "driver_incident_count"
+]
+
+# Identify the native iRacing channels required for core analysis
+IRACING_REQUIRED_CHANNELS = [
+    native_name
+    for native_name, standardized_name in IRACING_CHANNEL_MAP.items()
+    if standardized_name in REQUIRED_STANDARDIZED_CHANNELS
+]
+
+# Identify the native iRacing channles supporting additional analysis
+IRACING_OPTIONAL_CHANNELS = [
+    native_name
+    for native_name, standardized_name in IRACING_CHANNEL_MAP.items()
+    if standardized_name in OPTIONAL_STANDARDIZED_CHANNELS
+]
+
+def validate_channel_schema(
+        channel_names, 
+        required_channels,
+        supported_channels
+):
+    """Validate the required channels, supported channels and channel order."""
+
+    # Conver the supplied channel collection into a list
+    channel_names = list(channel_names)
+
+    # Identify missing required channels
+    missing_channels = [
+        channel 
+        for channel in required_channels
+        if channel not in channel_names
+    ]
+
+    if missing_channels:
+        raise RuntimeError(
+            f"Required channels missing: {missing_channels}"
+        )
+
+    # Identify unsupported channels
+    unsupported_channels = [
+        channel
+        for channel in channel_names
+        if channel not in supported_channels
+    ]
+
+    if unsupported_channels:
+        raise RuntimeError(
+            f"Unsupported channels detected: {unsupported_channels}"
+        )
+
+    # Verify that channel names are unique
+    if len(channel_names) != len(set(channel_names)):
+        raise RuntimeError("Duplicate channel names detected.")
+
+    # Determine the expected order of available channels
+    expceted_channels = [
+        channel 
+        for channel in supported_channels
+        if channel in channel_names
+    ]
+
+    # Verify that the expected channel order is preserved
+    if channel_names != expceted_channels:
+        raise RuntimeError("Telemetry channel order mismatch")
+
+    return channel_names                                                        
+    
 def normalize_telemetry_units(telemetry_df, source_units):
     """Convert telemetry measurements to standardized engineering units."""
+# Validate the available standardized telemetry channel schema
+    available_channels = validate_channel_schema(
+        telemetry_df.columns,
+        REQUIRED_STANDARDIZED_CHANNELS,
+        STANDARDIZED_CHANNELS
+    )
 
-    # Verify the expected standardized telemetry channels
-    if telemetry_df.columns.tolist() != STANDARDIZED_CHANNELS:
+    # Verify that source units exist for every available measurement
+    missing_source_units = [
+        channel 
+        for channel in available_channels
+        if channel not in source_units
+    ]
+
+    if missing_source_units:
         raise RuntimeError(
-            "Telemetry channels do not match the standardized schema."
+            f"Source unit definitions missing: {missing_source_units}"
         )
 
-    # Verify that source units exist for every telemetry channel
-    if set(source_units) != set(STANDARDIZED_CHANNELS):
+    # Verify that source unit definitions use supported channel names
+    if not set(source_units).issubset(STANDARDIZED_CHANNELS):
         raise RuntimeError(
-            "Source unit definitons do not match telemetry channels."
+            "Source unit definijtions contain unsupported channels."
         )
-
     # Verify that all target engineering units are defined
     if set(STANDARDIZED_CHANNEL_UNITS) != set(STANDARDIZED_CHANNELS):
         raise RuntimeError(
@@ -141,9 +239,8 @@ def normalize_telemetry_units(telemetry_df, source_units):
     # Display the engineering unit normalization results
     print("\nTelemetry engineering unit normalization:")
     print("-" * 60)
-
-    # Evaluate each standardization telemetry channel
-    for channel in STANDARDIZED_CHANNELS:   
+    # Normalize the engineering units of available telemetry channels
+    for channel in available_channels:
 
         # Retrieve the original and target units
         source_unit = source_units[channel]
@@ -176,6 +273,7 @@ def normalize_telemetry_units(telemetry_df, source_units):
             f"[PASS] {channel}: "
             f"{source_unit} -> {target_unit}"
         )
+        
 
     # Verify that unit normalization preserved the DataFrame dimensions
     if normalized_df.shape != telemetry_df.shape:
@@ -250,50 +348,64 @@ def validate_ibt_channels(ibt):
         print(f"{index:03d}. {channel}")
 
     print("=" * 50)
-    
-    ########################################
-    ## Validating Required Telemetry Data ##
-    ########################################
-    
-    # Create an empty list to store missing channels
-    missing_channels = []
-    print("\nRequired channel validation:")
-    print("=" * 50)
 
-    # Check each required channel against the available channels
-    for channel in REQUIRED_CHANNELS:
+    # Create lists to store missing and available channels
+    missing_required_channels = []
+    missing_optional_channels = []
+
+    print("\nRequired channel validation")
+    print("-" * 50)
+
+    # Validate each required native iRacing channel
+    for channel in IRACING_REQUIRED_CHANNELS:
         if channel in channel_names:
-            # The required channel exists in the telemetry file
             print(f"[PASS] {channel}")
         else:
-            # The required channel does not exist
             print(f"[FAIL] {channel}")
-            # Record the missing channel
-            missing_channels.append(channel)
-    print("=" * 50)
+            missing_required_channels.append(channel)
 
-    # Determine the number of available required channels
-    available_required_count = len(REQUIRED_CHANNELS) - len(missing_channels)
+    print("-" * 50)
 
-    # Display the validation summary
-    print("Required channels:", len(REQUIRED_CHANNELS))
-    print("Available required channels:", available_required_count)
-    print("Missing required channels:", len(missing_channels))
-
-    # Stop execution if essential channels are unavailable
-    if missing_channels:
-        raise RuntimeError(
-            f"Required telemetry channels missing: {missing_channels}"
+    # Stop execution if required telemetry channels are unavailable
+    if missing_required_channels:
+        raise RecursionError(
+            f"Required telemetry channels missing: "
+            f"{missing_required_channels}"
         )
 
-    # All required channels were found
-    print("\nChannel discovery and validation: PASSED")
+    print("\nOptional channel validation: ")
+    print("-" * 50)
 
-    #########################################
-    ## Measurement and extraction function ##
-    #########################################
+    # Identify missing optional telemestry channels
+    for channel in IRACING_OPTIONAL_CHANNELS:
+        if channel in channel_names:
+            print(f"[PASS] {channel}")
+        else:
+            print(f"[WARNING] {channel} unavailable")
+            missing_optional_channels.append(channel)
+    print("-" * 50)
 
-def extract_telemetry(ibt):
+    # Select supported channels that exist in the telemetry recording
+    selected_channels = [
+        channel
+        for channel in IRACING_CHANNEL_MAP
+        if channel in channel_names
+    ]
+
+    # Display the channel validation summary
+    print("\nChannel validation summary:")
+    print("=" * 50)
+    print("Required channels:", len(IRACING_REQUIRED_CHANNELS))
+    print("Missing required channels:", len(missing_required_channels))
+    print("Optional channels:", len(IRACING_OPTIONAL_CHANNELS))
+    print("Missing optional channels:", len(missing_optional_channels))
+    print("Selected channels:", len(selected_channels))
+    print("=" * 50)
+    print("Channel discovery and validation: PASSED")
+
+    return selected_channels
+
+def extract_telemetry(ibt, selected_channels):
     """Extract required telemetry measurements and verify sample alightment."""
     ############################################
     ## Extracting Required Telemetry Channels ##
@@ -302,11 +414,11 @@ def extract_telemetry(ibt):
     # Create an empty dictionary to store telemetry measurements
     telemetry_data = {}
 
-    print("\nExtracting required telemetry channels:")
+    print("\nExtracting selected telemetry channels:")
     print("=" * 50)
 
     # Extract measurements from each required channel
-    for channel in REQUIRED_CHANNELS:
+    for channel in selected_channels:
         # Retrieve all recorded measurements for the current channel
         channel_data = ibt.get_all(channel)
         # Verify that measurements were succesfully retrieved
@@ -383,9 +495,18 @@ def extract_telemetry(ibt):
 def build_telemetry_dataframe(telemetry_data):
     """Construct and verify a DataFrame from extracted telemetry measurements."""
 
-    # Determine the expected DataFrame dimensions
+    # Validate the extracted native telemetry channel schema
+    expected_channels = validate_channel_schema(
+        telemetry_data.keys(),
+        IRACING_REQUIRED_CHANNELS,
+        IRACING_SUPPORTED_CHANNELS
+    )
+
+    # Determine the expected Dataframe dimensions
     sample_count = len(telemetry_data["SessionTime"])
-    total_measurements = sample_count * len(telemetry_data)
+    expected_channel_count = len(expected_channels)
+    total_measurements = sample_count * expected_channel_count
+
     ######################################
     ## Constructing Telemetry Dataframe ##
     ######################################
@@ -459,9 +580,9 @@ def build_telemetry_dataframe(telemetry_data):
     print("[PASS] Row count")
 
     # Verify that every requried telemetry channel was preserved
-    if telemetry_df.shape[1] != len(REQUIRED_CHANNELS):
+    if telemetry_df.shape[1] != expected_channel_count:
         raise RuntimeError(
-            f"Column count mismatch: expecetd {len(REQUIRED_CHANNELS)}, "
+            f"Column count mismatch: expected {expected_channel_count}, "
             f"received {telemetry_df.shape[1]}"
         )
     print("[PASS] Column count")
@@ -472,12 +593,12 @@ def build_telemetry_dataframe(telemetry_data):
     print("[PASS] Total element count")
 
     # Verify that the channel names and order were preserved
-    if telemetry_df.columns.tolist() != REQUIRED_CHANNELS:
+    if telemetry_df.columns.tolist() != expected_channels:
         raise RuntimeError("DataFrame channel names or order mismatch.")
     print("[PASS] Channel names and order")
 
     #Verify that every original telemetry measurement was preserved
-    for channel in REQUIRED_CHANNELS:
+    for channel in expected_channels:
 
         # Construct a reference Series from the original measurements
         original_series = pd.Series(telemetry_data[channel])
@@ -514,10 +635,13 @@ def read_ibt(file_path):
         print("IBT telemetry file opened successfully.")
 
         # Validate the available telemetry channels
-        validate_ibt_channels(ibt)
+        selected_channels = validate_ibt_channels(ibt)
 
-        # Extract telemetry measurements
-        telemetry_data = extract_telemetry(ibt)
+        # Extract measurements from the selected telemetry channels
+        telemetry_data = extract_telemetry(
+            ibt,
+            selected_channels
+        )
 
         # Construct the validated telemetry DataFrame
         telemetry_df = build_telemetry_dataframe(telemetry_data)
@@ -810,12 +934,18 @@ def build_ibt_metadata(file_path):
 def standardize_channel_names(telemetry_df):
     """Convert native iRacing channel names into standardized telemetry name."""
 
-    # Verify that the input contains the expected native channels
-    if telemetry_df.columns.tolist() != REQUIRED_CHANNELS:
-        raise RuntimeError(
-            "Native telemetry channels do not match the expected schema."
-        )
+    # Validate the available native telemetry channel schema
+    native_channels = validate_channel_schema(
+        telemetry_df.columns,
+        IRACING_REQUIRED_CHANNELS,
+        IRACING_SUPPORTED_CHANNELS
+    )
 
+    # Determine the exptected standardized channel names
+    expected_standardized_channels = [
+        IRACING_CHANNEL_MAP[channel]
+        for channel in native_channels
+    ]
     # Verify that standardized channel anmes are unique
     if len(set(STANDARDIZED_CHANNELS)) != len(STANDARDIZED_CHANNELS):
         raise RuntimeError(
@@ -828,7 +958,7 @@ def standardize_channel_names(telemetry_df):
     )
 
     # Verify the resulting channel names and order
-    if standardized_df.columns.tolist() != STANDARDIZED_CHANNELS:
+    if standardized_df.columns.tolist() != expected_standardized_channels:
         raise RuntimeError(
             "Telemetry channel standardization failed."
         )
@@ -855,8 +985,8 @@ def standardize_channel_names(telemetry_df):
     # Display the implemented channel mapping
     print("\nTelemetry channel standardization:")
     print("-" * 50)
-    for native_name, standardized_name in IRACING_CHANNEL_MAP.items():
-        print(f"{native_name} -> {standardized_name}")
+    for native_name in native_channels:
+        print(f"{native_name} -> {IRACING_CHANNEL_MAP[native_name]}")
     print("-" * 50)
     print("Channel standardization: PASSED")
     print("Original measurement preservation: PASSED")
@@ -943,6 +1073,31 @@ def export_telemetry_csv(
 
 def validate_telemetry_quality(telemetry_df):
     """Evaluate the engineering quality of recorded telemetry"""
+
+    # Validate the available standardized telemetry channels
+    available_channels = validate_channel_schema(
+        telemetry_df.columns,
+        REQUIRED_STANDARDIZED_CHANNELS,
+        STANDARDIZED_CHANNELS
+    )
+
+    # Identify unavailable optional telemetry channels
+    missing_optional_channels = [
+        channel 
+        for channel in OPTIONAL_STANDARDIZED_CHANNELS
+        if channel not in available_channels
+    ]
+
+    # Display optional telemetry availabilty
+    print("\nOptional telemetry availability:")
+    print("-" * 50)
+
+    if missing_optional_channels:
+        for channel in missing_optional_channels:
+            print(f"[UNAVAILABLE] {channel}")
+    else:
+        print("[PASS] All optional channels available")
+    print("-" * 50)
 
     ######################################
     ## Engineering Telemetry Validation ##
@@ -1137,6 +1292,12 @@ def validate_telemetry_quality(telemetry_df):
 
     # Evaluate each channel against its defined measurement range
     for channel, (lower_limit, upper_limit) in TELEMETRY_RANGES.items():
+
+        # Skip range validation for unavailable optional channells
+        if channel not in available_channels:
+            print(f"[SKIPPED] {channel}: Channel unavailable")
+            continue
+
         # Retrive only finite, non-missing measurements
         finite_values = telemetry_df.loc[
             ~invalid_measurement_mask[channel],
@@ -1243,7 +1404,9 @@ def validate_telemetry_quality(telemetry_df):
     return {
         "checks": quality_checks,
         "all_passed": all_quality_checks_passed,
-        "recording_duration": recording_duration
+        "recording_duration": recording_duration,
+        "missing_optional_channels": missing_optional_channels,
+        "range_checked_channels": range_quality_df.index.tolist()
     }
 
 def main():

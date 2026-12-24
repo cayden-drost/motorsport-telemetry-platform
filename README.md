@@ -38,4 +38,4 @@ Phase 1 — Development Environment and Telemetry Acquisition
 
 From the project root with the virtual environment activated:
 
-    python src/acquisition/ibt_reader.py
+python -m src.acquisition.ibt_reader

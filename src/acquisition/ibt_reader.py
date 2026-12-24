@@ -3,6 +3,7 @@ import irsdk
 import pandas as pd
 import numpy as np
 from pprint import pprint
+from src.acquisition.telemetry_recording import TelemetryRecording
 
 ##########################
 ## Telemetry Extraction ##
@@ -1420,45 +1421,30 @@ def main():
     selected_file = ibt_files[0]
     print("\nSelected telemetry file:", selected_file.name)
 
-    # Extract and validate standardized recording metadata
-    metadata = build_ibt_metadata(selected_file)
+    # Parse the selected IBT file into a standardized recording object
+    recording = parse_ibt(selected_file)
 
-    # Display standardized metadata
-    print("\nTelemetry Recording Metadata:")
-    print("=" * 60)
-    pprint(metadata)
-    print("=" * 60)
+    # Display standardized recording metadata
+    print("\nTelemetry Recording Metadata: ")
+    print("-" * 50)
+    print(recording.metadata)
+    print("-" * 50)
 
-    # Acquire telemetry using the native iRacing channel names
-    raw_telemetry_df = read_ibt(selected_file)
-
-    # Convert native channels to standardized names
-    named_telemetry_df = standardize_channel_names(raw_telemetry_df)
-
-    # Convert measurements to standardized engineering units
-    telemetry_df = normalize_telemetry_units(
-        named_telemetry_df,
-        IRACING_SOURCE_UNITS
-    )
-
-
-    # Ecport and verify the telemetry CSV
+    # Export and verify the standardized telemetry CSV
     output_file, file_size_bytes = export_telemetry_csv(
-        telemetry_df,
+        recording.telemetry_df,
         selected_file,
         PROCESSED_DATA_DIR
     )
 
-    # Evaluate engineering telemetry quality
-    quality_report = validate_telemetry_quality(telemetry_df)
+    # Retrieve recording dimensions from the calculated properties
+    sample_count = recording.sample_count
+    extracted_channel_count = recording.channel_count
+    total_measurements = recording.measurement_count
 
-    # Determine the dimensions of the acquired telemetry
-    sample_count, extracted_channel_count = telemetry_df.shape
-    total_measurements = telemetry_df.size
-
-    # Retrieve final engineering quality results
-    recording_duration = quality_report["recording_duration"]
-    all_quality_checks_passed = quality_report["all_passed"]
+    # Retireve final engineering quality results
+    recording_duration = recording.quality_report["recording_duration"]
+    all_quality_checks_passed = recording.quality_report["all_passed"]
 
     # Display the final acquisition summary
     print("\nFinal telemetry acquisition summary:")
@@ -1482,6 +1468,60 @@ def main():
         print("Telemetry quality: REVIEW REQUIRED")
         print("Data cleaning may be required before performance analysis.")
     print("=" * 60)
+
+def parse_ibt(file_path: str | Path) -> TelemetryRecording:
+    """Parse an iRacing IBT recording into a standardized telemetry object."""
+
+    # Convert the supplied file path into a Path object
+    file_path = Path(file_path)
+
+    # Verify that the supplied file exists
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"Telemetry file not found: {file_path}"
+        )
+
+    # Verify that the supplied file uses the supported extensions
+    if file_path.suffix.lower() != ".ibt":
+        raise ValueError(
+            f"Unsupported telemetry file format: {file_path.suffix}"
+        )
+
+    # Acquire telemetry using native iRacing channel names
+    raw_telemetry_df = read_ibt(file_path)
+
+    # Convert native channel names into standardized names
+    named_telemetry_df = standardize_channel_names(
+        raw_telemetry_df
+    )
+
+    # Normalize the engineering units of available measurements
+    telemetry_df = normalize_telemetry_units(
+        named_telemetry_df,
+        IRACING_SOURCE_UNITS
+    )
+
+    # Extract standardized recording metadata
+    metadata = build_ibt_metadata(file_path)
+
+    # Evaluate engineering telemetry quality
+    quality_report = validate_telemetry_quality(telemetry_df)
+
+    # Retriee engineering units for available telemetry channels
+    channel_units = {
+        channel: STANDARDIZED_CHANNEL_UNITS[channel]
+        for channel in telemetry_df.columns
+    }
+
+    # Construct the standardized telemetry recording object
+    recording = TelemetryRecording(
+        telemetry_df=telemetry_df,
+        metadata=metadata,
+        channel_units=channel_units,
+        quality_report=quality_report
+    )
+
+    return recording
 
 # Execute the acquisition pipeline only when run directly
 if __name__ == "__main__":

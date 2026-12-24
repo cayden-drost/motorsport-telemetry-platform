@@ -368,7 +368,7 @@ def validate_ibt_channels(ibt):
 
     # Stop execution if required telemetry channels are unavailable
     if missing_required_channels:
-        raise RecursionError(
+        raise RuntimeError(
             f"Required telemetry channels missing: "
             f"{missing_required_channels}"
         )

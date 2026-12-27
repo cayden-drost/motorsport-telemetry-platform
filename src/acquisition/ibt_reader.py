@@ -4,6 +4,10 @@ import pandas as pd
 import numpy as np
 from pprint import pprint
 from src.acquisition.telemetry_recording import TelemetryRecording
+from src.telemetry_limits import (
+    TELEMETRY_RANGES,
+    RANGE_TOLERANCES
+)
 
 ##########################
 ## Telemetry Extraction ##
@@ -1268,25 +1272,6 @@ def validate_telemetry_quality(telemetry_df):
     else:
         print("[PASS] No missing or infinite measurements detected.")
     print("-" * 50)
-
-    #######################################
-    ## Physical measurement range checks ##
-    #######################################
-
-    # Define preliminary measurement ranges for the toyota GR86
-    TELEMETRY_RANGES = {
-        "throttle": (0.0, 1.0),
-        "brake": (0.0, 1.0),
-        "vehicle_speed": (0.0, 100.0),
-        "engine_speed": (0.0, 10000.0),
-        "gear": (-1, 6)
-    }
-
-    # Define tolerances for floating-point boundary comparisons
-    RANGE_TOLERANCES = {
-        "throttle": 1e-6,
-        "brake": 1e-6
-    }
 
     # Create a list to store channel range validation results
     range_validation_results = []

@@ -1,5 +1,16 @@
 import pandas as pd
 import numpy as np
+from src.acquisition.telemetry_recording import (
+    TelemetryRecording # Input object for the cleaning pipeline
+)
+
+from src.processing.cleaning_result import (
+    CleaningResult # Output object for the cleaning pipeline
+)
+from src.telemetry_limits import (
+    TELEMETRY_RANGES,
+    RANGE_TOLERANCES
+)
 
 NOMINAL_SAMPLE_RATE_HZ = 60.0
 INTERVAL_TOLERANCE_FRACTION = 0.10
@@ -240,3 +251,284 @@ def analyze_discontinuities(
     })
 
     return discontinuity_quality
+
+def analyze_physical_ranges(
+    cleaning_df: pd.DataFrame
+) -> pd.DataFrame:
+    """Identify sample-level measurement range problems."""
+
+    # Initialize the range quality DataFrame
+    range_quality = pd.DataFrame(
+        index=cleaning_df.index 
+    )
+
+    # Initialize per-sample counters
+    range_violation_count = pd.Series(
+        0, index=cleaning_df.index, dtype="int64"
+    )
+
+    boundary_correction_count = pd.Series(
+        0, index=cleaning_df.index, dtype="int64"
+    )
+
+    # Evaluate channels with defined measurement limits
+    for channel, (lower, upper) in TELEMETRY_RANGES.items():
+
+        # Skip unavailable channels
+        if channel not in cleaning_df.columns:
+            continue
+
+        # Retrieve measurements and tolerance
+        values = cleaning_df[channel]
+        tolerance = RANGE_TOLERANCES.get(
+            channel, 0.0
+        )
+
+        # Identify finite measurements
+        finite_mask = np.isfinite(values).fillna(False)
+
+        # Identify measurements outside nominal imits
+        outside_nominal = (
+            (values < lower) | (values > upper)
+        )
+
+        # Identify measurements outside tolerated limits
+        outside_tolerance = (
+            (values < lower - tolerance) | (values > upper + tolerance)
+        )
+
+        # Identify significant range violations
+        range_violation = (
+            finite_mask & outside_tolerance
+        )
+
+        # Identify correctable boundary errors
+        boundary_correction = (
+            finite_mask & outside_nominal & ~outside_tolerance
+        )
+
+        # Store channel speciifc quality flags
+        range_quality[
+            f"{channel}_range_violation"
+        ] = range_violation
+
+        range_quality[
+            f"{channel}_boundary_correction"
+        ] = boundary_correction
+
+        # Update per-sample counters
+        range_violation_count += (
+            range_violation.astype(int)
+        )
+
+        boundary_correction_count += (
+            boundary_correction.astype(int)
+        )
+
+    # Store overall sample-level quality information
+    range_quality["range_violation_count"] = (
+        range_violation_count
+    )
+
+    range_quality["boundary_correction_count"] = (
+        boundary_correction_count
+    )
+
+    range_quality ["range_violation"] = (
+        range_violation_count > 0
+    )
+
+    return range_quality
+
+def correct_measurement_boundaries(
+    cleaning_df: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Correct minor numerical boundary errors."""
+
+    # Identify measurement ragne problems
+    range_quality = analyze_physical_ranges(
+        cleaning_df
+    )
+
+    # Preserve the origianl measurements
+    corrected_df = cleaning_df.copy(deep=True)
+
+    # Evaluate channels with correction tolerances
+    for channel in RANGE_TOLERANCES:
+        if channel not in corrected_df.columns:
+            continue
+
+        # Retreive measurement limts
+        lower, upper = TELEMETRY_RANGES[channel]
+
+        # Retrieve correctable sample flags
+        correction_mask = range_quality[
+            f"{channel}_boundary_correction"
+        ]
+
+        # Correct only approved boundary errors
+        corrected_df.loc[correction_mask, channel] = (
+            corrected_df.loc[correction_mask, channel]
+            .clip(lower=lower, upper=upper)
+        )
+
+    return corrected_df, range_quality
+
+def build_cleaning_report(
+    source_sample_count: int,
+    sample_quality: pd.DataFrame,
+    removed_source_samples: list[int]
+) -> dict:
+    """Summarize the results of telemetry cleaning."""
+
+    # Count the number of remaining samples
+    retained_sample_count = len(sample_quality)
+
+    # Count samples that satisfy our basic eligibility checks
+    eligible_sample_count = int(
+        sample_quality["eligible_for_analysis"].sum()
+    )
+
+    return {
+        # Original number of recorded samples
+        "source_sample_count": source_sample_count,
+
+        # Number of samples remaining after cleaning
+        "retained_sample_count": retained_sample_count,
+
+        # Number of redundant samples removed
+        "removed_redundant_sample_count": len(
+            removed_source_samples
+        ),
+
+        # Number of remaining duplicate timestamp intervals
+        "remaining_duplicate_timestamp_count": int(
+            sample_quality["duplicate_timestamp"].sum()
+        ),
+
+        # Number of backward timestamp intervals
+        "backward_timestamp_count": int(
+            sample_quality["backward_timestamp"].sum()
+        ),
+
+        # Number of identified recording gaps
+        "acquisition_gap_count": int(
+            sample_quality["acquisition_gap"].sum()
+        ),
+
+        # Number of distinct valid timestamp segments
+        "segment_count": int(
+            sample_quality["segment_id"].nunique()
+        ),
+
+        # Number of samples containing non-finite measurements
+        "invalid_measurement_sample_count": int(
+            sample_quality["invalid_measurement"].sum()
+        ),
+
+        # Total significant physical range violations
+        "range_violation_count": int(
+            sample_quality["range_violation_count"].sum()
+        ),
+
+        # Total minor numerical corrections performed
+        "boundary_correction_count": int(
+            sample_quality["boundary_correction_count"].sum()
+        ),
+
+        # Number of samples eligible for basic analysis
+        "eligible_sample_count": eligible_sample_count,
+
+        # Number of retained samples with unresolved problems
+        "ineligible_sample_count": (
+            retained_sample_count - eligible_sample_count
+        )
+    }
+
+def clean_recording(
+    recording: TelemetryRecording
+) -> CleaningResult:
+    """Execute the complete telemetry cleaning pipeline."""
+
+    # Create an independent working copy of the telemetry
+    prepared_df = prepare_cleaning_data(
+        recording.telemetry_df
+    )
+
+    # Remove confirmed redundant consecutive samples
+    deduplicated_df = remove_redundant_samples(
+        prepared_df
+    )
+
+    # Identify which origianl sample indicies were removed
+    removed_source_samples = (
+        prepared_df.index.difference(
+            deduplicated_df.index,
+            sort=False
+        ).tolist()
+    )
+
+    # Recalculate timestamp quality after removing duplicates
+    timestamp_quality = analyze_timestamp_quality(
+        deduplicated_df
+    )
+
+    # Identify continuous recording segments
+    discontinuity_quality = analyze_discontinuities(
+        deduplicated_df
+    )
+
+    # Identify missing and infinite measurements
+    measurement_quality = analyze_missing_data(
+        deduplicated_df
+    )
+
+    # Correct minor numerical errors and retain range flags
+    corrected_df, range_quality = (
+        correct_measurement_boundaries(
+            deduplicated_df
+        )
+    )
+
+    # Combine all quality DataFrames by sample index
+    sample_quality = pd.concat(
+        [
+            timestamp_quality,
+            discontinuity_quality,
+            measurement_quality,
+            range_quality    
+        ],
+        axis=1
+    )
+
+     # Identify samples containing unresolved quality problems
+    unresolved_problems = (
+        sample_quality["invalid_timestamp"]
+        | sample_quality["ambiguous_timestamp"]
+        | sample_quality["invalid_measurement"]
+        | sample_quality["range_violation"]
+    )
+
+    # Mark samples without unresolved problems as eligible
+    sample_quality["eligible_for_analysis"] = (
+        ~unresolved_problems
+    )
+
+    # Produce the recording-level cleaning summary
+    cleaning_report = build_cleaning_report(
+        recording.sample_count,
+        sample_quality,
+        removed_source_samples
+    )
+
+    # Package the results into a single object
+    result = CleaningResult(
+        source_recording=recording,
+        telemetry_df=corrected_df,
+        sample_quality=sample_quality,
+        removed_source_samples=removed_source_samples,
+        cleaning_report=cleaning_report
+    )
+
+    # Return the completed cleaning result
+    return result

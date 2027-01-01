@@ -1,11 +1,11 @@
-from dataclasses import dataclass # generate class methods
+from dataclasses import dataclass 
 import pandas as pd
 from src.acquisition.telemetry_recording import (
-    TelemetryRecording # Import the origianl recording object
+    TelemetryRecording 
 )
 
-@dataclass(eq=False) # Generate class methods without automatic equality comparison
-class CleaningResult: # Define the cleaning result object
+@dataclass(eq=False)
+class CleaningResult: 
     """Container for cleaned telemetry and quality information"""
 
     # Retain access to the origianl standardized recording
